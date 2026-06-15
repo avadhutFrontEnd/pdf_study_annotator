@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PDF Study Annotator</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.47.0/tabler-icons.min.css">
+  <style>
+    :root {
+      --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --color-background-primary: #1a1a1e;
+      --color-background-secondary: #222228;
+      --color-background-tertiary: #121214;
+      --color-background-info: #1e2a3a;
+      --color-border-primary: #e0e0e0;
+      --color-border-secondary: #3a3a42;
+      --color-border-tertiary: #2e2e36;
+      --color-border-info: #4a7ab8;
+      --color-text-primary: #e8e8ec;
+      --color-text-secondary: #9a9aa8;
+      --color-text-info: #7eb8ff;
+      --color-text-success: #4ade80;
+      --border-radius-md: 8px;
+      --border-radius-lg: 12px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: var(--font-sans); background: var(--color-background-tertiary); color: var(--color-text-primary); }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+    #app { display: flex; flex-direction: column; height: 100vh; min-height: 600px; background: var(--color-background-tertiary); }
+    #toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--color-background-primary); border-bottom: 0.5px solid var(--color-border-tertiary); flex-wrap: wrap; }
+    #toolbar .tool-group { display: flex; align-items: center; gap: 6px; }
+    #toolbar .sep { width: 0.5px; height: 28px; background: var(--color-border-tertiary); margin: 0 4px; }
+    .tool-btn { display: flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: var(--border-radius-md); border: 0.5px solid var(--color-border-secondary); background: var(--color-background-primary); color: var(--color-text-primary); font-size: 13px; cursor: pointer; transition: background 0.15s; }
+    .tool-btn:hover { background: var(--color-background-secondary); }
+    .tool-btn.active { background: var(--color-background-info); color: var(--color-text-info); border-color: transparent; }
+    .color-dot { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid rgba(0,0,0,0.15); cursor: pointer; flex-shrink: 0; }
+    .color-dot.selected { box-shadow: 0 0 0 2px var(--color-border-primary); }
+    #main { display: flex; flex: 1; overflow: hidden; }
+    #pdf-area { flex: 1; overflow: auto; display: flex; flex-direction: column; align-items: center; padding: 24px; gap: 16px; position: relative; }
+    #drop-zone { width: 100%; max-width: 680px; border: 2px dashed var(--color-border-secondary); border-radius: var(--border-radius-lg); padding: 60px 32px; text-align: center; cursor: pointer; background: var(--color-background-primary); transition: border-color 0.2s, background 0.2s; }
+    #drop-zone:hover, #drop-zone.drag-over { border-color: var(--color-border-info); background: var(--color-background-info); }
+    #drop-zone i { font-size: 48px; color: var(--color-text-secondary); margin-bottom: 16px; display: block; }
+    #drop-zone h2 { font-size: 18px; font-weight: 500; color: var(--color-text-primary); margin-bottom: 8px; }
+    #drop-zone p { font-size: 14px; color: var(--color-text-secondary); line-height: 1.6; }
+    #file-input { display: none; }
+    #pages-container { width: 100%; max-width: 780px; display: flex; flex-direction: column; gap: 20px; }
+    .page-wrapper { position: relative; background: white; border-radius: var(--border-radius-md); border: 0.5px solid var(--color-border-tertiary); overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+    .page-canvas { display: block; width: 100%; }
+    .annotation-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+    .note-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+    .sticky-note { position: absolute; background: #fef9c3; border: 1px solid #fde047; border-radius: 4px; padding: 6px 8px; font-size: 12px; min-width: 120px; max-width: 200px; word-break: break-word; cursor: move; pointer-events: all; box-shadow: 1px 2px 6px rgba(0,0,0,0.12); line-height: 1.4; }
+    .sticky-note .note-delete { position: absolute; top: 3px; right: 4px; font-size: 11px; cursor: pointer; color: #b45309; background: none; border: none; padding: 0; line-height: 1; }
+    .sticky-note .note-text { outline: none; background: transparent; border: none; width: 100%; font-size: 12px; font-family: var(--font-sans); resize: none; min-height: 36px; color: #713f12; }
+    #sidebar { width: 240px; min-width: 200px; background: var(--color-background-primary); border-left: 0.5px solid var(--color-border-tertiary); overflow-y: auto; display: flex; flex-direction: column; }
+    #sidebar-header { padding: 12px 14px; border-bottom: 0.5px solid var(--color-border-tertiary); font-weight: 500; font-size: 14px; color: var(--color-text-primary); display: flex; align-items: center; gap: 6px; }
+    #notes-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .note-item { padding: 8px 10px; background: var(--color-background-secondary); border-radius: var(--border-radius-md); font-size: 12px; border: 0.5px solid var(--color-border-tertiary); cursor: pointer; }
+    .note-item .ni-page { font-size: 11px; color: var(--color-text-secondary); margin-bottom: 3px; }
+    .note-item .ni-text { color: var(--color-text-primary); word-break: break-word; }
+    #status { padding: 6px 14px; background: var(--color-background-secondary); border-top: 0.5px solid var(--color-border-tertiary); font-size: 12px; color: var(--color-text-secondary); display: flex; align-items: center; gap: 8px; }
+    #page-info { margin-left: auto; font-size: 12px; color: var(--color-text-secondary); }
+    .highlight-colors { display: flex; gap: 5px; align-items: center; }
+    .pg-num { position: absolute; bottom: 6px; right: 10px; font-size: 11px; color: #999; background: rgba(255,255,255,0.8); padding: 1px 6px; border-radius: 4px; }
+    #zoom-btns { display: flex; gap: 4px; align-items: center; }
+    #zoom-level { font-size: 13px; color: var(--color-text-secondary); min-width: 38px; text-align: center; }
+  </style>
+</head>
+<body>
+  <h1 class="sr-only">PDF Study Annotator — upload a PDF to highlight and add notes</h1>
+  <div id="app">
+    <div id="toolbar">
+      <div class="tool-group">
+        <button class="tool-btn" id="btn-upload" type="button" onclick="document.getElementById('file-input').click()">
+          <i class="ti ti-upload" aria-hidden="true"></i> Open PDF
+        </button>
+        <input type="file" id="file-input" accept="application/pdf" onchange="loadPDF(this.files[0])">
+      </div>
+      <div class="sep"></div>
+      <div class="tool-group">
+        <button class="tool-btn" id="tool-select" type="button" onclick="setTool('select')" title="Select / Move">
+          <i class="ti ti-cursor-text" aria-hidden="true"></i> Select
+        </button>
+        <button class="tool-btn" id="tool-highlight" type="button" onclick="setTool('highlight')" title="Highlight text">
+          <i class="ti ti-highlight" aria-hidden="true"></i> Highlight
+        </button>
+        <button class="tool-btn" id="tool-note" type="button" onclick="setTool('note')" title="Add sticky note">
+          <i class="ti ti-note" aria-hidden="true"></i> Note
+        </button>
+        <button class="tool-btn" id="tool-draw" type="button" onclick="setTool('draw')" title="Free draw / underline">
+          <i class="ti ti-pencil" aria-hidden="true"></i> Draw
+        </button>
+      </div>
+      <div class="sep"></div>
+      <div class="tool-group highlight-colors" id="color-group">
+        <div class="color-dot selected" style="background:#fde68a" data-color="#fde68a" onclick="setColor('#fde68a',this)" title="Yellow"></div>
+        <div class="color-dot" style="background:#86efac" data-color="#86efac" onclick="setColor('#86efac',this)" title="Green"></div>
+        <div class="color-dot" style="background:#93c5fd" data-color="#93c5fd" onclick="setColor('#93c5fd',this)" title="Blue"></div>
+        <div class="color-dot" style="background:#f9a8d4" data-color="#f9a8d4" onclick="setColor('#f9a8d4',this)" title="Pink"></div>
+        <div class="color-dot" style="background:#fca5a5" data-color="#fca5a5" onclick="setColor('#fca5a5',this)" title="Red"></div>
+      </div>
+      <div class="sep"></div>
+      <div class="tool-group" id="zoom-btns">
+        <button class="tool-btn" type="button" onclick="changeZoom(-0.1)"><i class="ti ti-minus" aria-hidden="true"></i></button>
+        <span id="zoom-level">100%</span>
+        <button class="tool-btn" type="button" onclick="changeZoom(0.1)"><i class="ti ti-plus" aria-hidden="true"></i></button>
+      </div>
+      <div class="sep"></div>
+      <button class="tool-btn" type="button" onclick="clearAll()" title="Clear all annotations">
+        <i class="ti ti-trash" aria-hidden="true"></i> Clear
+      </button>
+      <button class="tool-btn" type="button" onclick="saveAnnotations()" title="Save annotations">
+        <i class="ti ti-device-floppy" aria-hidden="true"></i> Save
+      </button>
+    </div>
+
+    <div id="main">
+      <div id="pdf-area">
+        <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+          <i class="ti ti-file-type-pdf" aria-hidden="true"></i>
+          <h2>Open your study PDF</h2>
+          <p>Click here or drag &amp; drop a PDF file<br><br>✦ Highlight text &nbsp;✦ Add sticky notes &nbsp;✦ Draw underlines<br>✦ All annotations auto-saved in browser</p>
+        </div>
+        <div id="pages-container" style="display:none"></div>
+      </div>
+      <div id="sidebar">
+        <div id="sidebar-header"><i class="ti ti-bookmark" aria-hidden="true"></i> My Notes</div>
+        <div id="notes-list"><p style="padding:12px;font-size:13px;color:var(--color-text-secondary)">Your notes will appear here.</p></div>
+      </div>
+    </div>
+
+    <div id="status">
+      <i class="ti ti-circle-check" style="color:var(--color-text-success)" aria-hidden="true"></i>
+      <span id="status-text">No PDF loaded. Open a PDF to start studying.</span>
+      <span id="page-info"></span>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    let currentTool = 'select';
+    let currentColor = '#fde68a';
+    let pdfDoc = null;
+    let zoom = 1.0;
+    let annotations = {};
+    let isDrawing = false;
+    let drawCtx = null;
+    let drawCanvas = null;
+    let drawStart = null;
+    let pdfFileName = '';
+    let drawPaths = {};
+
+    const dropZone = document.getElementById('drop-zone');
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('drag-over');
+      const file = e.dataTransfer.files[0];
+      if (file) loadPDF(file);
+    });
+
+    function setTool(t) {
+      currentTool = t;
+      ['select','highlight','note','draw'].forEach(id => {
+        const el = document.getElementById('tool-' + id);
+        if (el) el.classList.toggle('active', id === t);
+      });
+      document.getElementById('pdf-area').style.cursor = t === 'note' ? 'crosshair' : t === 'draw' ? 'crosshair' : 'default';
+      setStatus(t === 'highlight' ? 'Select text on the PDF to highlight it.' : t === 'note' ? 'Click anywhere on the PDF to add a sticky note.' : t === 'draw' ? 'Click and drag to draw on the PDF.' : 'Use cursor to interact.');
+    }
+
+    function setColor(c, el) {
+      currentColor = c;
+      document.querySelectorAll('.color-dot').forEach(d => d.classList.remove('selected'));
+      el.classList.add('selected');
+    }
+
+    function setStatus(msg) {
+      document.getElementById('status-text').textContent = msg;
+    }
+
+    function changeZoom(delta) {
+      zoom = Math.min(2.5, Math.max(0.5, zoom + delta));
+      document.getElementById('zoom-level').textContent = Math.round(zoom * 100) + '%';
+      if (pdfDoc) renderAllPages();
+    }
+
+    async function loadPDF(file) {
+      if (!file || file.type !== 'application/pdf') { setStatus('Please select a valid PDF file.'); return; }
+      pdfFileName = file.name;
+      const arrayBuffer = await file.arrayBuffer();
+      pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      document.getElementById('drop-zone').style.display = 'none';
+      document.getElementById('pages-container').style.display = 'flex';
+      document.getElementById('page-info').textContent = pdfDoc.numPages + ' pages';
+      loadStoredAnnotations();
+      await renderAllPages();
+      setStatus('PDF loaded: ' + file.name + ' — choose a tool to annotate.');
+    }
+
+    function loadStoredAnnotations() {
+      const key = 'pdf_ann_' + pdfFileName;
+      try {
+        const saved = localStorage.getItem(key);
+        if (saved) { annotations = JSON.parse(saved); setStatus('Loaded saved annotations!'); }
+        else annotations = {};
+      } catch(e) { annotations = {}; }
+    }
+
+    function saveAnnotations() {
+      if (!pdfFileName) { setStatus('No PDF open.'); return; }
+      try {
+        localStorage.setItem('pdf_ann_' + pdfFileName, JSON.stringify(annotations));
+        setStatus('Annotations saved! They will persist next time you open this file.');
+      } catch(e) { setStatus('Could not save — browser storage full?'); }
+    }
+
+    async function renderAllPages() {
+      const container = document.getElementById('pages-container');
+      container.innerHTML = '';
+      for (let i = 1; i <= pdfDoc.numPages; i++) {
+        await renderPage(i, container);
+      }
+      restoreAnnotations();
+      updateNotesSidebar();
+    }
+
+    async function renderPage(pageNum, container) {
+      const page = await pdfDoc.getPage(pageNum);
+      const viewport = page.getViewport({ scale: zoom * 1.5 });
+
+      const wrapper = document.createElement('div');
+      wrapper.className = 'page-wrapper';
+      wrapper.dataset.page = pageNum;
+      wrapper.style.width = viewport.width + 'px';
+      wrapper.style.maxWidth = '100%';
+
+      const canvas = document.createElement('canvas');
+      canvas.className = 'page-canvas';
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      canvas.style.width = '100%';
+      canvas.style.display = 'block';
+
+      const annotLayer = document.createElement('canvas');
+      annotLayer.className = 'annotation-layer';
+      annotLayer.width = viewport.width;
+      annotLayer.height = viewport.height;
+      annotLayer.style.width = '100%';
+      annotLayer.style.height = '100%';
+      annotLayer.style.position = 'absolute';
+      annotLayer.style.top = '0'; annotLayer.style.left = '0';
+      annotLayer.style.pointerEvents = 'none';
+
+      const noteLayer = document.createElement('div');
+      noteLayer.className = 'note-layer';
+      noteLayer.dataset.page = pageNum;
+
+      const pgNum = document.createElement('div');
+      pgNum.className = 'pg-num';
+      pgNum.textContent = 'Page ' + pageNum;
+
+      wrapper.appendChild(canvas);
+      wrapper.appendChild(annotLayer);
+      wrapper.appendChild(noteLayer);
+      wrapper.appendChild(pgNum);
+      container.appendChild(wrapper);
+
+      const ctx = canvas.getContext('2d');
+      await page.render({ canvasContext: ctx, viewport }).promise;
+
+      wrapper.addEventListener('mousedown', (e) => onPageMouseDown(e, pageNum, wrapper, annotLayer));
+      wrapper.addEventListener('mousemove', (e) => onPageMouseMove(e, pageNum, wrapper, annotLayer));
+      wrapper.addEventListener('mouseup', (e) => onPageMouseUp(e, pageNum, wrapper, annotLayer));
+      wrapper.addEventListener('mouseup', (e) => onHighlight(e, pageNum, wrapper, annotLayer));
+      wrapper.addEventListener('click', (e) => onNoteClick(e, pageNum, wrapper, noteLayer));
+    }
+
+    function getRelPos(e, wrapper) {
+      const rect = wrapper.getBoundingClientRect();
+      const cw = wrapper.querySelector('canvas.page-canvas');
+      const scaleX = (cw ? cw.width : rect.width) / rect.width;
+      const scaleY = (cw ? cw.height : rect.height) / rect.height;
+      return {
+        x: (e.clientX - rect.left) * scaleX,
+        y: (e.clientY - rect.top) * scaleY,
+        px: (e.clientX - rect.left) / rect.width * 100,
+        py: (e.clientY - rect.top) / rect.height * 100
+      };
+    }
+
+    function onPageMouseDown(e, pageNum, wrapper, annotLayer) {
+      if (currentTool !== 'draw') return;
+      isDrawing = true;
+      drawCanvas = annotLayer;
+      drawCtx = annotLayer.getContext('2d');
+      const pos = getRelPos(e, wrapper);
+      drawStart = pos;
+      if (!drawPaths[pageNum]) drawPaths[pageNum] = [];
+      if (!annotations[pageNum]) annotations[pageNum] = { highlights: [], notes: [], draws: [] };
+      const path = { color: currentColor, points: [{ x: pos.x, y: pos.y }] };
+      drawPaths[pageNum]._current = path;
+    }
+
+    function onPageMouseMove(e, pageNum, wrapper, annotLayer) {
+      if (!isDrawing || currentTool !== 'draw') return;
+      const ctx = annotLayer.getContext('2d');
+      const pos = getRelPos(e, wrapper);
+      const path = drawPaths[pageNum]._current;
+      if (!path) return;
+      path.points.push({ x: pos.x, y: pos.y });
+      redrawAnnotLayer(pageNum, annotLayer);
+      ctx.beginPath();
+      ctx.strokeStyle = currentColor;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = 0.7;
+      const pts = path.points;
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.stroke();
+    }
+
+    function onPageMouseUp(e, pageNum, wrapper, annotLayer) {
+      if (!isDrawing || currentTool !== 'draw') return;
+      isDrawing = false;
+      const path = drawPaths[pageNum]._current;
+      if (path && path.points.length > 1) {
+        if (!annotations[pageNum]) annotations[pageNum] = { highlights: [], notes: [], draws: [] };
+        if (!annotations[pageNum].draws) annotations[pageNum].draws = [];
+        annotations[pageNum].draws.push(path);
+      }
+      delete drawPaths[pageNum]._current;
+      redrawAnnotLayer(pageNum, annotLayer);
+      saveAnnotations();
+    }
+
+    function onHighlight(e, pageNum, wrapper, annotLayer) {
+      if (currentTool !== 'highlight') return;
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) return;
+      const text = sel.toString().trim();
+      if (!text) return;
+      const rects = sel.getRangeAt(0).getClientRects();
+      if (!rects.length) return;
+      const wRect = wrapper.getBoundingClientRect();
+      const canvas = wrapper.querySelector('canvas.page-canvas');
+      const scaleX = canvas.width / wRect.width;
+      const scaleY = canvas.height / wRect.height;
+      const ctx = annotLayer.getContext('2d');
+      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = currentColor;
+      const boxes = [];
+      for (let r of rects) {
+        const rx = (r.left - wRect.left) * scaleX;
+        const ry = (r.top - wRect.top) * scaleY;
+        const rw = r.width * scaleX;
+        const rh = r.height * scaleY;
+        ctx.fillRect(rx, ry, rw, rh);
+        boxes.push({ x: rx, y: ry, w: rw, h: rh });
+      }
+      ctx.globalAlpha = 1;
+      if (!annotations[pageNum]) annotations[pageNum] = { highlights: [], notes: [], draws: [] };
+      if (!annotations[pageNum].highlights) annotations[pageNum].highlights = [];
+      annotations[pageNum].highlights.push({ text, color: currentColor, boxes });
+      sel.removeAllRanges();
+      updateNotesSidebar();
+      saveAnnotations();
+      setStatus('Highlighted: "' + text.slice(0, 40) + (text.length > 40 ? '...' : '') + '"');
+    }
+
+    function onNoteClick(e, pageNum, wrapper, noteLayer) {
+      if (currentTool !== 'note') return;
+      if (e.target.closest('.sticky-note')) return;
+      const rect = wrapper.getBoundingClientRect();
+      const px = (e.clientX - rect.left) / rect.width * 100;
+      const py = (e.clientY - rect.top) / rect.height * 100;
+      addStickyNote(pageNum, noteLayer, px, py, '');
+    }
+
+    function addStickyNote(pageNum, noteLayer, px, py, text, id) {
+      if (!annotations[pageNum]) annotations[pageNum] = { highlights: [], notes: [], draws: [] };
+      if (!annotations[pageNum].notes) annotations[pageNum].notes = [];
+      const noteId = id || ('note_' + Date.now() + '_' + Math.random().toString(36).slice(2));
+
+      const note = document.createElement('div');
+      note.className = 'sticky-note';
+      note.style.left = px + '%';
+      note.style.top = py + '%';
+      note.dataset.id = noteId;
+
+      const del = document.createElement('button');
+      del.className = 'note-delete';
+      del.type = 'button';
+      del.innerHTML = '✕';
+      del.title = 'Delete note';
+      del.onclick = () => {
+        note.remove();
+        if (annotations[pageNum] && annotations[pageNum].notes)
+          annotations[pageNum].notes = annotations[pageNum].notes.filter(n => n.id !== noteId);
+        updateNotesSidebar();
+        saveAnnotations();
+      };
+
+      const ta = document.createElement('textarea');
+      ta.className = 'note-text';
+      ta.placeholder = 'Type your note...';
+      ta.value = text;
+      ta.rows = 3;
+      ta.oninput = () => {
+        const ann = annotations[pageNum] && annotations[pageNum].notes && annotations[pageNum].notes.find(n => n.id === noteId);
+        if (ann) ann.text = ta.value;
+        else {
+          if (!annotations[pageNum].notes) annotations[pageNum].notes = [];
+          annotations[pageNum].notes.push({ id: noteId, px, py, text: ta.value, page: pageNum });
+        }
+        updateNotesSidebar();
+        saveAnnotations();
+      };
+
+      note.appendChild(del);
+      note.appendChild(ta);
+      noteLayer.appendChild(note);
+
+      makeDraggable(note, pageNum, noteId);
+
+      if (!id) {
+        annotations[pageNum].notes.push({ id: noteId, px, py, text: '', page: pageNum });
+        updateNotesSidebar();
+        saveAnnotations();
+        setTimeout(() => ta.focus(), 50);
+      }
+    }
+
+    function makeDraggable(el, pageNum, noteId) {
+      let ox, oy, startLeft, startTop;
+      el.addEventListener('mousedown', (e) => {
+        if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'BUTTON') return;
+        e.preventDefault();
+        const parent = el.parentElement;
+        const pr = parent.getBoundingClientRect();
+        ox = e.clientX; oy = e.clientY;
+        startLeft = parseFloat(el.style.left);
+        startTop = parseFloat(el.style.top);
+        const onMove = (mv) => {
+          const dx = (mv.clientX - ox) / pr.width * 100;
+          const dy = (mv.clientY - oy) / pr.height * 100;
+          const nl = Math.max(0, Math.min(80, startLeft + dx));
+          const nt = Math.max(0, Math.min(85, startTop + dy));
+          el.style.left = nl + '%';
+          el.style.top = nt + '%';
+          const ann = annotations[pageNum] && annotations[pageNum].notes && annotations[pageNum].notes.find(n => n.id === noteId);
+          if (ann) { ann.px = nl; ann.py = nt; }
+        };
+        const onUp = () => { document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); saveAnnotations(); };
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+      });
+    }
+
+    function redrawAnnotLayer(pageNum, annotLayer) {
+      const ctx = annotLayer.getContext('2d');
+      ctx.clearRect(0, 0, annotLayer.width, annotLayer.height);
+      const ann = annotations[pageNum];
+      if (!ann) return;
+      if (ann.highlights) {
+        ann.highlights.forEach(h => {
+          ctx.globalAlpha = 0.35;
+          ctx.fillStyle = h.color || '#fde68a';
+          h.boxes.forEach(b => ctx.fillRect(b.x, b.y, b.w, b.h));
+        });
+      }
+      ctx.globalAlpha = 0.7;
+      if (ann.draws) {
+        ann.draws.forEach(d => {
+          if (!d.points || d.points.length < 2) return;
+          ctx.beginPath();
+          ctx.strokeStyle = d.color || '#fde68a';
+          ctx.lineWidth = 3;
+          ctx.lineCap = 'round';
+          ctx.moveTo(d.points[0].x, d.points[0].y);
+          for (let i = 1; i < d.points.length; i++) ctx.lineTo(d.points[i].x, d.points[i].y);
+          ctx.stroke();
+        });
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function restoreAnnotations() {
+      Object.keys(annotations).forEach(pageNum => {
+        const num = parseInt(pageNum);
+        const wrapper = document.querySelector(`.page-wrapper[data-page="${num}"]`);
+        if (!wrapper) return;
+        const annotLayer = wrapper.querySelector('.annotation-layer');
+        const noteLayer = wrapper.querySelector('.note-layer');
+        redrawAnnotLayer(num, annotLayer);
+        const ann = annotations[pageNum];
+        if (ann && ann.notes) {
+          ann.notes.forEach(n => addStickyNote(num, noteLayer, n.px, n.py, n.text, n.id));
+        }
+      });
+    }
+
+    function updateNotesSidebar() {
+      const list = document.getElementById('notes-list');
+      list.innerHTML = '';
+      let count = 0;
+      Object.keys(annotations).sort((a,b)=>a-b).forEach(pageNum => {
+        const ann = annotations[pageNum];
+        if (ann && ann.highlights) {
+          ann.highlights.forEach(h => {
+            const item = document.createElement('div');
+            item.className = 'note-item';
+            item.innerHTML = `<div class="ni-page">📄 Page ${pageNum} · Highlight</div><div class="ni-text" style="color:${h.color};background:${h.color}22;padding:2px 4px;border-radius:3px">"${h.text.slice(0,60)}${h.text.length>60?'...':''}"</div>`;
+            list.appendChild(item);
+            count++;
+          });
+        }
+        if (ann && ann.notes) {
+          ann.notes.forEach(n => {
+            if (!n.text) return;
+            const item = document.createElement('div');
+            item.className = 'note-item';
+            item.innerHTML = `<div class="ni-page">📝 Page ${pageNum} · Note</div><div class="ni-text">${n.text.slice(0,80)}${n.text.length>80?'...':''}</div>`;
+            list.appendChild(item);
+            count++;
+          });
+        }
+      });
+      if (!count) list.innerHTML = '<p style="padding:12px;font-size:13px;color:var(--color-text-secondary)">No annotations yet. Start highlighting or adding notes!</p>';
+    }
+
+    function clearAll() {
+      if (!confirm('Clear all annotations on this PDF?')) return;
+      annotations = {};
+      document.querySelectorAll('.annotation-layer').forEach(c => { const ctx = c.getContext('2d'); ctx.clearRect(0, 0, c.width, c.height); });
+      document.querySelectorAll('.note-layer').forEach(nl => { nl.innerHTML = ''; });
+      updateNotesSidebar();
+      saveAnnotations();
+      setStatus('All annotations cleared.');
+    }
+
+    setTool('select');
+  </script>
+</body>
+</html>
