@@ -1,0 +1,21 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Annotations for a locally opened PDF — keyed by SHA-256 of file bytes (computed in browser).
+/// PDF files never leave the user's machine; only annotation JSON is stored here.
+model PdfAnnotations {
+  id        String   @id @default(cuid())
+  fileHash  String   @unique
+  fileName  String
+  data      Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("pdf_annotations")
+}

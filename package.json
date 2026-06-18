@@ -1,0 +1,11 @@
+{
+  "name": "pdf-study-annotator",
+  "private": true,
+  "scripts": {
+    "dev:client": "npm run dev --prefix client",
+    "dev:server": "npm run dev --prefix server",
+    "build:client": "npm run build --prefix client",
+    "db:push": "npm run db:push --prefix server",
+    "db:studio": "npm run db:studio --prefix server"
+  }
+}
