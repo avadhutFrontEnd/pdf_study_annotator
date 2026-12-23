@@ -27,12 +27,13 @@ export function flattenAnnotations(data: AnnotationsMap): AnnotationListItem[] {
       });
 
       ann.notes?.forEach((n) => {
-        if (!n.text.trim()) return;
+        const text = n.text.trim();
+        if (!text) return;
         items.push({
           id: n.id,
           page,
           kind: 'note',
-          text: n.text,
+          text,
           time: now,
         });
       });
@@ -50,6 +51,33 @@ export function flattenAnnotations(data: AnnotationsMap): AnnotationListItem[] {
     });
 
   return items;
+}
+
+export function deleteAnnotationItem(data: AnnotationsMap, item: AnnotationListItem): AnnotationsMap {
+  const pageKey = String(item.page);
+  const page = data[pageKey];
+  if (!page) return data;
+
+  const copy = { ...data };
+  const p = { ...page };
+
+  if (item.kind === 'note') {
+    p.notes = p.notes.filter((n) => n.id !== item.id);
+  } else if (item.kind === 'highlight') {
+    const idx = Number(item.id.split('-').at(-1));
+    p.highlights = p.highlights.filter((_, i) => i !== idx);
+  } else {
+    const idx = Number(item.id.split('-').at(-1));
+    p.draws = p.draws.filter((_, i) => i !== idx);
+  }
+
+  if (!p.highlights.length && !p.notes.length && !p.draws.length) {
+    delete copy[pageKey];
+  } else {
+    copy[pageKey] = p;
+  }
+
+  return copy;
 }
 
 export async function hashPdfFile(file: File): Promise<string> {

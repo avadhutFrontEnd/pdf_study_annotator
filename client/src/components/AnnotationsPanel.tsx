@@ -5,7 +5,7 @@ import {
   EllipsisVerticalIcon,
   TrashIcon,
 } from '@heroicons/react/20/solid';
-import { MagnifyingGlassIcon } from '@heroicons/react/24/outline';
+import { AdjustmentsHorizontalIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import { useMemo, useState } from 'react';
 import type { AnnotationFilter, AnnotationListItem, RightPanelTab } from '../types';
 import { classNames } from '../utils/classNames';
@@ -14,6 +14,7 @@ type AnnotationsPanelProps = {
   items: AnnotationListItem[];
   onItemClick?: (item: AnnotationListItem) => void;
   onDeleteItem?: (item: AnnotationListItem) => void;
+  onCopyItem?: (item: AnnotationListItem) => void;
 };
 
 const panelTabs: { id: RightPanelTab; label: string }[] = [
@@ -39,6 +40,7 @@ export default function AnnotationsPanel({
   items,
   onItemClick,
   onDeleteItem,
+  onCopyItem,
 }: AnnotationsPanelProps) {
   const [tab, setTab] = useState<RightPanelTab>('annotations');
   const [filter, setFilter] = useState<AnnotationFilter>('all');
@@ -76,7 +78,7 @@ export default function AnnotationsPanel({
             <span className="inline-flex items-center gap-1">
               {t.label}
               {t.id === 'annotations' && items.length > 0 && (
-                <span className="rounded-full bg-indigo-500/30 px-1.5 text-[10px] text-indigo-200">
+                <span className="rounded-full bg-violet-600 px-1.5 text-[10px] font-semibold text-white">
                   {items.length}
                 </span>
               )}
@@ -84,7 +86,7 @@ export default function AnnotationsPanel({
             <span
               className={classNames(
                 'absolute inset-x-0 bottom-0 h-0.5',
-                tab === t.id ? 'bg-indigo-400' : 'bg-transparent',
+                tab === t.id ? 'bg-violet-500' : 'bg-transparent',
               )}
             />
           </button>
@@ -106,7 +108,7 @@ export default function AnnotationsPanel({
                     idx === filters.length - 1 && 'rounded-r-md',
                     idx > 0 && '-ml-px',
                     filter === f.id
-                      ? 'z-10 bg-indigo-500/25 text-indigo-200'
+                      ? 'z-10 bg-violet-600 text-white'
                       : 'bg-white/10 text-gray-400 hover:bg-white/20',
                   )}
                 >
@@ -178,6 +180,7 @@ export default function AnnotationsPanel({
                             <MenuItem>
                               <button
                                 type="button"
+                                onClick={() => onCopyItem?.(item)}
                                 className="group flex w-full items-center px-3 py-2 text-sm text-gray-300 data-focus:bg-white/5 data-focus:text-white"
                               >
                                 <DocumentDuplicateIcon className="mr-2 size-4 text-gray-500" />
@@ -205,15 +208,24 @@ export default function AnnotationsPanel({
           </div>
 
           <div className="border-t border-white/10 p-2">
-            <div className="relative">
-              <MagnifyingGlassIcon className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-gray-500" />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search annotations…"
-                className="w-full rounded-md bg-white/5 py-2 pr-3 pl-9 text-sm text-white outline-1 -outline-offset-1 outline-white/10 placeholder:text-gray-500 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-500"
-              />
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <MagnifyingGlassIcon className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-gray-500" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search annotations…"
+                  className="w-full rounded-md bg-white/5 py-2 pr-3 pl-9 text-sm text-white outline-1 -outline-offset-1 outline-white/10 placeholder:text-gray-500 focus:outline-2 focus:-outline-offset-2 focus:outline-violet-500"
+                />
+              </div>
+              <button
+                type="button"
+                title="Filter"
+                className="rounded-md bg-white/5 p-2 text-gray-400 ring-1 ring-inset ring-white/10 hover:bg-white/10 hover:text-white"
+              >
+                <AdjustmentsHorizontalIcon className="size-4" />
+              </button>
             </div>
           </div>
         </>

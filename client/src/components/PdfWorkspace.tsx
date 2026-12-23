@@ -1,8 +1,15 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { PageViewport } from 'pdfjs-dist';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { clientRectsToOverlayPercent, normalizeHighlightBoxes } from '../lib/highlightBoxes';
+import { clientToCanvas } from '../lib/pageCoords';
+import { mountPdfPageLayers, textLayerMode, type PageLayersHandle } from '../lib/pdfPageLayers';
+import { applyStageViewport, ensureScaleDefaults, syncPageScale } from '../lib/pageScale';
 import type { AnnotationsMap, LineStyle, PageAnnotations, Tool } from '../types';
 import FloatingPageNav from './FloatingPageNav';
+import HighlightLayer from './HighlightLayer';
 import PdfDropzone from './PdfDropzone';
+import StickyNote from './StickyNote';
 
 type PdfWorkspaceProps = {
   pdfDoc: PDFDocumentProxy | null;
@@ -20,21 +27,26 @@ type PdfWorkspaceProps = {
   onPageChange: (page: number) => void;
   onFileSelect: (file: File) => void;
   onHint: (msg: string) => void;
+  focusNoteId: string | null;
+  onFocusNoteIdChange: (id: string | null) => void;
 };
 
 type DrawPaths = Record<number, { _current?: { color: string; points: { x: number; y: number }[] } }>;
 
-function getRelPos(e: React.MouseEvent, wrapper: HTMLElement) {
-  const rect = wrapper.getBoundingClientRect();
-  const canvas = wrapper.querySelector('canvas.page-canvas') as HTMLCanvasElement | null;
-  const scaleX = (canvas?.width ?? rect.width) / rect.width;
-  const scaleY = (canvas?.height ?? rect.height) / rect.height;
-  return {
-    x: (e.clientX - rect.left) * scaleX,
-    y: (e.clientY - rect.top) * scaleY,
-    px: ((e.clientX - rect.left) / rect.width) * 100,
-    py: ((e.clientY - rect.top) / rect.height) * 100,
-  };
+function selectionInside(container: HTMLElement | null): boolean {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount || !container) return false;
+  const range = sel.getRangeAt(0);
+  const nodes = [range.startContainer, range.endContainer, sel.anchorNode, sel.focusNode];
+  return nodes.some((node) => node && container.contains(node));
+}
+
+function collectSelectionRects(range: Range): DOMRect[] {
+  const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
+  if (rects.length) return rects;
+  const fallback = range.getBoundingClientRect();
+  if (fallback.width > 0 && fallback.height > 0) return [fallback];
+  return [];
 }
 
 export default function PdfWorkspace({
@@ -52,12 +64,21 @@ export default function PdfWorkspace({
   onPageChange,
   onFileSelect,
   onHint,
+  focusNoteId,
+  onFocusNoteIdChange,
 }: PdfWorkspaceProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const canvasWrapperRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const annotRef = useRef<HTMLCanvasElement>(null);
-  const noteLayerRef = useRef<HTMLDivElement>(null);
+  const pageLayersRef = useRef<PageLayersHandle | null>(null);
+  const pageLayersAbort = useRef<AbortController | null>(null);
+  const viewportRef = useRef<PageViewport | null>(null);
+  const [layersReady, setLayersReady] = useState(0);
   const [isDrawing, setIsDrawing] = useState(false);
+  const [pagePixelSize, setPagePixelSize] = useState({ w: 1, h: 1 });
+  const clearFocusNoteId = useCallback(() => onFocusNoteIdChange(null), [onFocusNoteIdChange]);
   const drawPaths = useRef<DrawPaths>({});
 
   const pageKey = String(currentPage);
@@ -71,11 +92,6 @@ export default function PdfWorkspace({
     ctx.clearRect(0, 0, layer.width, layer.height);
     const ann = annotations[pageKey];
     if (!ann) return;
-    ann.highlights?.forEach((h) => {
-      ctx.globalAlpha = 0.35;
-      ctx.fillStyle = h.color || '#fde68a';
-      h.boxes.forEach((b) => ctx.fillRect(b.x, b.y, b.w, b.h));
-    });
     ctx.globalAlpha = 0.85;
     ann.draws?.forEach((d) => {
       if (!d.points || d.points.length < 2) return;
@@ -91,97 +107,173 @@ export default function PdfWorkspace({
   }, [annotations, lineWeight, pageKey]);
 
   useEffect(() => {
-    if (!pdfDoc || !canvasRef.current) return;
+    if (!pdfDoc || !canvasRef.current || !canvasWrapperRef.current || !stageRef.current) return;
     let cancelled = false;
 
     (async () => {
+      pageLayersRef.current?.destroy();
+      pageLayersRef.current = null;
+      pageLayersAbort.current?.abort();
+      pageLayersAbort.current = new AbortController();
+      const signal = pageLayersAbort.current.signal;
+
+      stageRef.current!.querySelectorAll('.textLayer').forEach((el) => el.remove());
+
       const page = await pdfDoc.getPage(currentPage);
       if (cancelled) return;
+
       const viewport = page.getViewport({ scale: zoom * 1.4 });
       const canvas = canvasRef.current!;
       const annot = annotRef.current!;
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      annot.width = viewport.width;
-      annot.height = viewport.height;
+      const stage = stageRef.current!;
+      const canvasWrapper = canvasWrapperRef.current!;
+
+      applyStageViewport(stage, viewport);
+      ensureScaleDefaults(stage);
+
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      annot.width = canvas.width;
+      annot.height = canvas.height;
+
       const ctx = canvas.getContext('2d')!;
       await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+      if (cancelled) return;
+
+      syncPageScale(stage, viewport);
+      pageLayersRef.current = await mountPdfPageLayers(
+        page,
+        currentPage - 1,
+        viewport,
+        stage,
+        canvasWrapper,
+        signal,
+      );
+
+      viewportRef.current = viewport;
+      setPagePixelSize({ w: canvas.width, h: canvas.height });
+      setLayersReady((n) => n + 1);
+
+      requestAnimationFrame(() => {
+        if (!cancelled && stageRef.current && viewportRef.current) {
+          syncPageScale(stageRef.current, viewportRef.current);
+        }
+      });
       redraw();
     })();
 
     return () => {
       cancelled = true;
+      pageLayersRef.current?.destroy();
+      pageLayersRef.current = null;
+      pageLayersAbort.current?.abort();
     };
   }, [pdfDoc, currentPage, zoom, redraw]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const observer = new ResizeObserver(() => {
+      const viewport = viewportRef.current;
+      if (viewport) syncPageScale(stage, viewport);
+    });
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [pdfDoc, currentPage, zoom]);
 
   useEffect(() => {
     redraw();
   }, [redraw, annotations]);
 
-  const renderStickyNotes = useCallback(() => {
-    const layer = noteLayerRef.current;
-    if (!layer) return;
-    layer.innerHTML = '';
-    pageAnn.notes?.forEach((n) => {
-      const note = document.createElement('div');
-      note.className = 'sticky-note';
-      note.style.left = `${n.px}%`;
-      note.style.top = `${n.py}%`;
-      note.dataset.id = n.id;
+  useEffect(() => {
+    const tl = pageLayersRef.current?.textLayerDiv;
+    if (!tl) return;
+    const mode = textLayerMode(activeTool);
+    tl.classList.toggle('blocked', !mode.interactive);
+    tl.classList.toggle('highlighting', mode.highlighting);
+  }, [activeTool, layersReady]);
 
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.className = 'note-delete';
-      del.textContent = '✕';
-      del.onclick = () => {
-        onAnnotationsChange((prev) => {
-          const copy = { ...prev };
-          const p = { ...(copy[pageKey] ?? emptyPage()) };
-          p.notes = p.notes.filter((x) => x.id !== n.id);
-          copy[pageKey] = p;
-          return copy;
-        });
-      };
+  const applyHighlightFromSelection = useCallback(() => {
+    if (activeTool !== 'highlight' || !stageRef.current) return;
+    const textLayer = pageLayersRef.current?.textLayerDiv;
+    if (!textLayer || !selectionInside(textLayer)) return;
 
-      const ta = document.createElement('textarea');
-      ta.className = 'note-text';
-      ta.placeholder = 'Type your note…';
-      ta.value = n.text;
-      ta.rows = 3;
-      ta.oninput = () => {
-        onAnnotationsChange((prev) => {
-          const copy = { ...prev };
-          const p = { ...(copy[pageKey] ?? emptyPage()) };
-          p.notes = p.notes.map((x) => (x.id === n.id ? { ...x, text: ta.value } : x));
-          copy[pageKey] = p;
-          return copy;
-        });
-      };
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return;
 
-      note.appendChild(del);
-      note.appendChild(ta);
-      layer.appendChild(note);
+    const text = sel.toString().trim();
+    if (!text) return;
+
+    const rects = collectSelectionRects(sel.getRangeAt(0));
+    if (!rects.length) return;
+
+    const boxes = normalizeHighlightBoxes(clientRectsToOverlayPercent(stageRef.current, rects));
+    if (!boxes.length) return;
+
+    sel.removeAllRanges();
+
+    onAnnotationsChange((prev) => {
+      const copy = { ...prev };
+      const p = { ...(copy[pageKey] ?? emptyPage()) };
+      p.highlights = [...p.highlights, { text, color: activeColor, boxes }];
+      copy[pageKey] = p;
+      return copy;
     });
-  }, [emptyPage, onAnnotationsChange, pageAnn.notes, pageKey]);
+    onHint(`Highlighted: "${text.slice(0, 48)}${text.length > 48 ? '…' : ''}"`);
+  }, [activeColor, activeTool, emptyPage, onAnnotationsChange, onHint, pageKey]);
 
   useEffect(() => {
-    renderStickyNotes();
-  }, [renderStickyNotes, currentPage]);
+    if (activeTool !== 'highlight') return;
+    const onUp = () => requestAnimationFrame(applyHighlightFromSelection);
+    document.addEventListener('mouseup', onUp);
+    return () => document.removeEventListener('mouseup', onUp);
+  }, [activeTool, applyHighlightFromSelection]);
+
+  const updateNote = useCallback(
+    (noteId: string, patch: Partial<{ text: string; px: number; py: number }>) => {
+      onAnnotationsChange((prev) => {
+        const copy = { ...prev };
+        const p = { ...(copy[pageKey] ?? emptyPage()) };
+        p.notes = p.notes.map((n) => (n.id === noteId ? { ...n, ...patch } : n));
+        copy[pageKey] = p;
+        return copy;
+      });
+    },
+    [emptyPage, onAnnotationsChange, pageKey],
+  );
+
+  const deleteNote = useCallback(
+    (noteId: string) => {
+      onAnnotationsChange((prev) => {
+        const copy = { ...prev };
+        const p = { ...(copy[pageKey] ?? emptyPage()) };
+        p.notes = p.notes.filter((n) => n.id !== noteId);
+        copy[pageKey] = p;
+        return copy;
+      });
+    },
+    [emptyPage, onAnnotationsChange, pageKey],
+  );
 
   function onMouseDown(e: React.MouseEvent) {
-    if (activeTool !== 'draw' || !wrapperRef.current) return;
+    if (activeTool !== 'draw' || !canvasRef.current) return;
+    e.preventDefault();
     setIsDrawing(true);
-    const pos = getRelPos(e, wrapperRef.current);
+    const pos = clientToCanvas(canvasRef.current, e.clientX, e.clientY);
     if (!drawPaths.current[currentPage]) drawPaths.current[currentPage] = {};
-    drawPaths.current[currentPage]._current = { color: activeColor, points: [pos] };
+    drawPaths.current[currentPage]._current = {
+      color: activeColor,
+      points: [{ x: pos.x, y: pos.y }],
+    };
   }
 
   function onMouseMove(e: React.MouseEvent) {
-    if (!isDrawing || activeTool !== 'draw' || !wrapperRef.current || !annotRef.current) return;
-    const pos = getRelPos(e, wrapperRef.current);
+    if (!isDrawing || activeTool !== 'draw' || !canvasRef.current || !annotRef.current) return;
+    const pos = clientToCanvas(canvasRef.current, e.clientX, e.clientY);
     const path = drawPaths.current[currentPage]?._current;
     if (!path) return;
-    path.points.push(pos);
+    path.points.push({ x: pos.x, y: pos.y });
     redraw();
     const ctx = annotRef.current.getContext('2d')!;
     ctx.beginPath();
@@ -197,55 +289,31 @@ export default function PdfWorkspace({
   }
 
   function onMouseUp() {
-    if (!isDrawing || activeTool !== 'draw') return;
-    setIsDrawing(false);
-    const path = drawPaths.current[currentPage]?._current;
-    if (path && path.points.length > 1) {
-      onAnnotationsChange((prev) => {
-        const copy = { ...prev };
-        const p = { ...(copy[pageKey] ?? emptyPage()) };
-        p.draws = [...p.draws, path];
-        copy[pageKey] = p;
-        return copy;
-      });
+    if (isDrawing && activeTool === 'draw') {
+      setIsDrawing(false);
+      const path = drawPaths.current[currentPage]?._current;
+      if (path && path.points.length > 1) {
+        onAnnotationsChange((prev) => {
+          const copy = { ...prev };
+          const p = { ...(copy[pageKey] ?? emptyPage()) };
+          p.draws = [...p.draws, path];
+          copy[pageKey] = p;
+          return copy;
+        });
+      }
+      delete drawPaths.current[currentPage]?._current;
+      redraw();
     }
-    delete drawPaths.current[currentPage]?._current;
-    redraw();
-  }
-
-  function onHighlightMouseUp() {
-    if (activeTool !== 'highlight' || !wrapperRef.current) return;
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed) return;
-    const text = sel.toString().trim();
-    if (!text) return;
-    const rects = sel.getRangeAt(0).getClientRects();
-    if (!rects.length) return;
-    const wRect = wrapperRef.current.getBoundingClientRect();
-    const canvas = canvasRef.current!;
-    const scaleX = canvas.width / wRect.width;
-    const scaleY = canvas.height / wRect.height;
-    const boxes = Array.from(rects).map((r) => ({
-      x: (r.left - wRect.left) * scaleX,
-      y: (r.top - wRect.top) * scaleY,
-      w: r.width * scaleX,
-      h: r.height * scaleY,
-    }));
-    sel.removeAllRanges();
-    onAnnotationsChange((prev) => {
-      const copy = { ...prev };
-      const p = { ...(copy[pageKey] ?? emptyPage()) };
-      p.highlights = [...p.highlights, { text, color: activeColor, boxes }];
-      copy[pageKey] = p;
-      return copy;
-    });
-    onHint(`Highlighted: "${text.slice(0, 48)}${text.length > 48 ? '…' : ''}"`);
   }
 
   function onNoteClick(e: React.MouseEvent) {
-    if (activeTool !== 'note' || !wrapperRef.current) return;
+    if (activeTool !== 'note' || !canvasRef.current) return;
     if ((e.target as HTMLElement).closest('.sticky-note')) return;
-    const pos = getRelPos(e, wrapperRef.current);
+
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) return;
+
+    const pos = clientToCanvas(canvasRef.current, e.clientX, e.clientY);
     const id = `note_${Date.now()}`;
     onAnnotationsChange((prev) => {
       const copy = { ...prev };
@@ -254,7 +322,15 @@ export default function PdfWorkspace({
       copy[pageKey] = p;
       return copy;
     });
+    onFocusNoteIdChange(id);
   }
+
+  const cursor =
+    activeTool === 'note' || activeTool === 'draw'
+      ? 'crosshair'
+      : activeTool === 'highlight' || activeTool === 'select'
+        ? 'text'
+        : 'default';
 
   if (!pdfDoc || !fileName) {
     return (
@@ -270,22 +346,40 @@ export default function PdfWorkspace({
         <div
           ref={wrapperRef}
           className="page-wrapper relative max-w-4xl rounded-lg bg-white shadow-2xl ring-1 ring-white/10"
-          style={{ cursor: activeTool === 'note' || activeTool === 'draw' ? 'crosshair' : 'default' }}
+          style={{ cursor }}
           onMouseDown={onMouseDown}
           onMouseMove={onMouseMove}
-          onMouseUp={() => {
-            onMouseUp();
-            if (activeTool === 'highlight') onHighlightMouseUp();
-          }}
+          onMouseUp={onMouseUp}
           onClick={onNoteClick}
         >
-          <canvas ref={canvasRef} className="page-canvas block w-full" />
-          <canvas
-            ref={annotRef}
-            className="annotation-layer pointer-events-none absolute inset-0 h-full w-full"
-          />
-          <div ref={noteLayerRef} className="note-layer pointer-events-none absolute inset-0" />
-          <div className="absolute right-3 bottom-2 rounded bg-white/90 px-2 py-0.5 text-[11px] text-gray-500">
+          <div ref={stageRef} className="page-stage">
+            <div ref={canvasWrapperRef} className="canvasWrapper">
+              <canvas ref={canvasRef} className="page-canvas" />
+            </div>
+            <div className="page-overlays">
+              <HighlightLayer
+                highlights={pageAnn.highlights}
+                legacyCanvasWidth={pagePixelSize.w}
+                legacyCanvasHeight={pagePixelSize.h}
+              />
+              <canvas ref={annotRef} className="annotation-layer" />
+              <div className="note-layer">
+                {pageAnn.notes.map((n) => (
+                  <StickyNote
+                    key={n.id}
+                    note={n}
+                    activeTool={activeTool}
+                    autoFocus={n.id === focusNoteId}
+                    onTextChange={(noteId, text) => updateNote(noteId, { text })}
+                    onPositionChange={(noteId, px, py) => updateNote(noteId, { px, py })}
+                    onDelete={deleteNote}
+                    onAutoFocusDone={clearFocusNoteId}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="pointer-events-none absolute right-3 bottom-2 z-10 rounded bg-white/90 px-2 py-0.5 text-[11px] text-gray-500">
             Page {currentPage}
           </div>
         </div>

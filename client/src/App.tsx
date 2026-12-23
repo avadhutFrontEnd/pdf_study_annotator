@@ -38,6 +38,15 @@ export default function App() {
     clearAll,
     emptyPageAnnotations,
     setHint,
+    focusNoteId,
+    setFocusNoteId,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
+    deleteListItem,
+    copyListItemText,
+    openListItem,
   } = usePdfAnnotator();
 
   return (
@@ -73,8 +82,10 @@ export default function App() {
         onLineStyleChange={setLineStyle}
         onLineWeightChange={setLineWeight}
         onZoomChange={(d) => setZoom((z) => Math.max(0.5, Math.min(2.5, z + d)))}
-        onUndo={() => undefined}
-        onRedo={() => undefined}
+        onUndo={undo}
+        onRedo={redo}
+        canUndo={canUndo}
+        canRedo={canRedo}
       />
 
       <div className="flex min-h-0 flex-1">
@@ -101,10 +112,14 @@ export default function App() {
           onPageChange={setCurrentPage}
           onFileSelect={loadFile}
           onHint={setHint}
+          focusNoteId={focusNoteId}
+          onFocusNoteIdChange={setFocusNoteId}
         />
         <AnnotationsPanel
           items={listItems}
-          onItemClick={(item) => setCurrentPage(item.page)}
+          onItemClick={openListItem}
+          onDeleteItem={deleteListItem}
+          onCopyItem={copyListItemText}
         />
       </div>
 

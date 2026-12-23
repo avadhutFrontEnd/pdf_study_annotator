@@ -1,4 +1,4 @@
-import { XMarkIcon } from '@heroicons/react/20/solid';
+import { MapPinIcon, XMarkIcon } from '@heroicons/react/20/solid';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useEffect, useRef } from 'react';
 import { classNames } from '../utils/classNames';
@@ -47,7 +47,7 @@ export default function PagesPanel({
 
   if (!pdfDoc) {
     return (
-      <aside className="flex w-44 shrink-0 flex-col border-r border-white/10 bg-gray-800/80">
+      <aside className="flex w-48 shrink-0 flex-col border-r border-white/10 bg-gray-900/60">
         <div className="border-b border-white/10 px-3 py-2.5 text-sm font-medium text-white">
           Pages
         </div>
@@ -57,38 +57,50 @@ export default function PagesPanel({
   }
 
   return (
-    <aside className="flex w-44 shrink-0 flex-col border-r border-white/10 bg-gray-800/80">
+    <aside className="flex w-48 shrink-0 flex-col border-r border-white/10 bg-gray-900/60">
       <div className="flex items-center justify-between border-b border-white/10 px-3 py-2.5">
         <span className="text-sm font-medium text-white">Pages</span>
-        {onClose && (
-          <button type="button" onClick={onClose} className="text-gray-500 hover:text-white">
+        <div className="flex items-center gap-1 text-gray-500">
+          <button type="button" title="Pin panel" className="rounded p-1 hover:bg-white/10 hover:text-white">
+            <MapPinIcon className="size-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            title="Hide panel"
+            className="rounded p-1 hover:bg-white/10 hover:text-white"
+          >
             <XMarkIcon className="size-4" />
           </button>
-        )}
+        </div>
       </div>
-      <div className="flex-1 space-y-3 overflow-y-auto p-3">
+      <div className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
         {Array.from({ length: pdfDoc.numPages }, (_, i) => i + 1).map((page) => (
           <button
             key={page}
             type="button"
             onClick={() => onPageSelect(page)}
-            className={classNames(
-              'relative w-full overflow-hidden rounded-md bg-white text-left ring-2 transition',
-              currentPage === page ? 'ring-indigo-400' : 'ring-transparent hover:ring-white/20',
-            )}
+            className="group relative block w-full text-left"
           >
-            <canvas
-              ref={(el) => {
-                canvasRefs.current[page] = el;
-              }}
-              className="block w-full"
-            />
             <span
               className={classNames(
-                'absolute top-1 left-1 rounded px-1.5 py-0.5 text-[10px] font-semibold',
+                'block overflow-hidden rounded-md bg-white ring-2 transition',
                 currentPage === page
-                  ? 'bg-indigo-500 text-white'
-                  : 'bg-gray-900/70 text-gray-300',
+                  ? 'ring-violet-500'
+                  : 'ring-transparent group-hover:ring-white/20',
+              )}
+            >
+              <canvas
+                ref={(el) => {
+                  canvasRefs.current[page] = el;
+                }}
+                className="block w-full"
+              />
+            </span>
+            <span
+              className={classNames(
+                'absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded-md px-2 py-0.5 text-[11px] font-semibold shadow',
+                currentPage === page ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-300',
               )}
             >
               {page}

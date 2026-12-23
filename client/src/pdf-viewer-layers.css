@@ -1,0 +1,104 @@
+/* Cherry-picked from pdfjs-dist/web/pdf_viewer.css — official text + selection layers. */
+
+.page-stage .canvasWrapper {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.page-stage .canvasWrapper .page-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.page-stage .canvasWrapper .selection {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  background: rgb(0 90 255 / 0.22);
+}
+
+.page-stage .textLayer {
+  color-scheme: only light;
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 1;
+  pointer-events: auto;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor, 1) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.page-stage .textLayer.highlighting {
+  touch-action: none;
+}
+
+.page-stage .textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+}
+
+.page-stage .textLayer > :not(.markedContent),
+.page-stage .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.page-stage .textLayer .markedContent {
+  display: contents;
+}
+
+.page-stage .textLayer span[role='img'] {
+  user-select: none;
+  cursor: default;
+}
+
+/* Native ::selection is hidden — DrawLayer paints the blue overlay instead. */
+.page-stage .textLayer ::selection {
+  background: transparent;
+  color: transparent;
+}
+
+.page-stage .textLayer.blocked {
+  pointer-events: none;
+  user-select: none;
+}
+
+.page-stage .textLayer.blocked :is(span, br) {
+  user-select: none;
+  cursor: default;
+}
+
+.page-stage .textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+
+.page-stage .textLayer.selecting .endOfContent {
+  top: 0;
+}
